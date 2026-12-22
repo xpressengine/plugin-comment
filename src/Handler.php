@@ -322,7 +322,7 @@ class Handler
      *
      * @return Comment
      */
-    public function create(array $inputs, UserInterface $user = null)
+    public function create(array $inputs, ?UserInterface $user = null)
     {
         $inputs['type'] = CommentPlugin::getId();
         $inputs['title'] = $inputs['title'] ?? '';
@@ -557,7 +557,7 @@ class Handler
      *
      * @return bool
      */
-    public function addVote(Comment $comment, $option, UserInterface $author = null)
+    public function addVote(Comment $comment, $option, ?UserInterface $author = null)
     {
         $author = $author ?: $this->auth->user();
 
@@ -598,7 +598,7 @@ class Handler
      *
      * @return bool
      */
-    public function removeVote(Comment $comment, $option, UserInterface $author = null)
+    public function removeVote(Comment $comment, $option, ?UserInterface $author = null)
     {
         $author = $author ?: $this->auth->user();
 
