@@ -696,49 +696,40 @@
 
       window.XE.app('Editor').then(function initEditor (appEditor) {
         if (that.editorData !== null) {
-          that.initEditor()
+          that.initEditor(appEditor)
         }
 
         that._eventBind()
       })
     },
-    initEditor: function () {
-      if (typeof (XEeditor) === 'undefined') {
-        return
-      }
-
+    initEditor: function (appEditor) {
       var that = this
+      var data = this.editorData
       var id = 'comment_textarea_' + (new Date().getTime())
-      $('textarea', this.dom).attr('id', id).css('width', '100%')
+      var $textarea = $('textarea[name="content"]', this.dom).attr('id', id).css('width', '100%')
 
-      window.XE.app('Editor').then(function renderEditor (appEditor) {
-        appEditor.getEditor(that.editorData.name).then(function createEditor (editor) {
-          that.editor = editor.create(id, that.editorData.options, that.editorData.customOptions, that.editorData.tools)
-
-          if(that.editor instanceof Promise) {
-            that.editor.then(editor => {
-              that.editor = editor;
-              that.editor.on('focus', function focusCallback () {
-                $(id).triggerHandler('focus')
-              })
-              that.editor.on('change', function changeCallback () {
-                $(id).triggerHandler('input')
-              })
-            })
-          } else {
-            that.editor.on('focus', function focusCallback () {
-              $(id).triggerHandler('focus')
-            })
-            that.editor.on('change', function changeCallback () {
-              $(id).triggerHandler('input')
-            })
-          }
+      return appEditor.getEditor(data.name)
+        .then(function (editor) {
+          return editor.create(id, data.options, data.customOptions, data.tools)
         })
-      })
+        .then(function (instance) {
+          that.editor = instance
+          // The native textarea already receives focus and input directly.
+          if (!instance || data.name === 'XEtextarea') {
+            return
+          }
+
+          instance.on('focus', function () {
+            $textarea.triggerHandler('focus')
+          })
+          instance.on('change', function () {
+            $textarea.triggerHandler('input')
+          })
+        })
     },
     editorSync: function () {
       if (this.editor) {
-        this.editor.setContents($('textarea', this.dom).val())
+        this.editor.setContents($('textarea[name="content"]', this.dom).val())
       }
     },
     getDom: function () {
