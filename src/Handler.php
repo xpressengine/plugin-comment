@@ -314,6 +314,18 @@ class Handler
         return $config;
     }
 
+    public function boardAnonymity(string $instanceId): array
+    {
+        $boardId = $this->getTargetInstanceId($instanceId);
+        $config = $boardId && app()->bound('xe.board.config') ? app('xe.board.config')->get($boardId) : null;
+        $mode = $config ? $config->get('anonymity') : null;
+
+        return [
+            'mode' => $mode === true || $mode === 'use' ? 'use' : ($mode === 'choose' ? 'choose' : 'disuse'),
+            'name' => $config ? ($config->get('anonymityName') ?: 'Anonymous') : 'Anonymous',
+        ];
+    }
+
     /**
      * 등록
      *
@@ -330,11 +342,21 @@ class Handler
         $inputs['certify_key'] = $inputs['certify_key'] ?? '';
 
         $user = $user ?: $this->auth->user();
-        if (!$user instanceof Guest) {
-            $inputs['user_id'] = $user->getId();
+        $policy = $this->boardAnonymity($inputs['instance_id']);
+        // An internal copy must not reveal the original author on a different board.
+        $copied = ($inputs['user_type'] ?? null) === Comment::USER_TYPE_ANONYMITY;
+        $requested = filter_var($inputs['allow_anonymity'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        // A form opened before a policy change must not silently publish a real name.
+        abort_if($requested && $policy['mode'] === 'disuse' && !$copied, 422);
+        $anonymous = $copied || $policy['mode'] === 'use' || $requested;
+        unset($inputs['allow_anonymity']);
+
+        $inputs['user_id'] = $user->getId() ?: '';
+        if ($anonymous) {
+            $inputs['user_type'] = Comment::USER_TYPE_ANONYMITY;
+            $inputs['writer'] = $copied ? $inputs['writer'] : $policy['name'];
+        } elseif (!$user instanceof Guest) {
             $inputs['writer'] = $user->getDisplayName();
-        } else {
-            $inputs['user_id'] = '';
         }
 
         $doc = $this->documents->add($inputs);

@@ -177,7 +177,10 @@ class UserController extends Controller
         }
 
         $this->validate($request, $rules);
-        $inputs = $request->except('_token');
+        $inputs = $request->except(['_token', 'user_id', 'user_type']);
+        if (!auth()->guest()) {
+            unset($inputs['email']);
+        }
 
         $this->authorize('create', new Instance($this->handler->getKeyForPerm($inputs['instance_id'])));
 
@@ -201,6 +204,11 @@ class UserController extends Controller
             throw $e;
         }
 
+        if ($targetModel instanceof \Xpressengine\Plugins\Board\Models\Board
+            && $this->handler->getInstanceId($targetModel->getInstanceId()) !== $inputs['instance_id']) {
+            throw new UnknownIdentifierException;
+        }
+
         $inputs['target_author_id'] = $targetModel->getAuthor()->getId();
 
         \Event::dispatch('xe.plugin.comment.create', [$request]);
@@ -209,7 +217,7 @@ class UserController extends Controller
         $comment = $this->handler->create($inputs);
 
         // file 처리
-        XeStorage::sync($comment->getKey(), array_get($inputs, $editor->getFileInputName(), []));
+        XeStorage::syncEditor($comment->getKey(), $comment->instance_id, array_get($inputs, $editor->getFileInputName(), []));
         // tag 처리
         XeTag::set($comment->getKey(), array_get($inputs, $editor->getTagInputName(), []), $inputs['instance_id']);
 
@@ -264,7 +272,7 @@ class UserController extends Controller
 
         $instanceId = $request->get('instance_id');
         $id = $request->get('id');
-        $inputs = $request->except(['instance_id', 'id', '_token']);
+        $inputs = $request->except(['instance_id', 'id', '_token', 'user_id', 'user_type', 'allow_anonymity']);
 
         $model = $this->handler->createModel($instanceId);
         /** @var Comment $comment */
@@ -274,6 +282,14 @@ class UserController extends Controller
 
         $this->authorize('update', $comment);
         $config = $this->handler->getConfig($instanceId);
+
+        // Edits preserve the identity under which the comment was first published.
+        if ($comment->isAnonymous() || !auth()->guest()) {
+            unset($inputs['writer']);
+        }
+        if (!auth()->guest()) {
+            unset($inputs['email']);
+        }
 
         if (isset($inputs['certify_key'])) {
             $inputs['certify_key'] = bcrypt($inputs['certify_key']);
@@ -295,7 +311,7 @@ class UserController extends Controller
         $this->handler->bindUserVote($comment);
 
         // file 처리
-        XeStorage::sync($comment->getKey(), array_get($inputs, $editor->getFileInputName(), []));
+        XeStorage::syncEditor($comment->getKey(), $comment->instance_id, array_get($inputs, $editor->getFileInputName(), []));
         // tag 처리
         XeTag::set($comment->getKey(), array_get($inputs, $editor->getTagInputName(), []), $instanceId);
 
@@ -355,7 +371,7 @@ class UserController extends Controller
 
             $data = ['items' => $content];
         } else {
-            if ($comment->getAuthor()->getId() === auth()->id()) {
+            if (($comment->user_id ?: $comment->getAuthor()->getId()) === auth()->id()) {
                 $this->handler->remove($comment);
             }
 
@@ -585,6 +601,7 @@ class UserController extends Controller
 
             $skin = XeSkin::getAssigned([Plugin::getId(), $instanceId]);
             $content = $skin->setView('create')->setData([
+                'anonymity' => $this->handler->boardAnonymity($instanceId),
                 'targetId' => $targetId,
                 'instanceId' => $instanceId,
                 'targetType' => $targetType,
@@ -639,7 +656,7 @@ class UserController extends Controller
         ])->render();
 
         return XePresenter::makeApi(
-            ['mode' => 'edit', 'html' => $content, 'etc' => ['files' => \XeEditor::getFiles($comment->getKey())]]
+            ['mode' => 'edit', 'html' => $content, 'etc' => ['files' => \XeEditor::getFiles($comment->getKey(), $instanceId)]]
         );
     }
 
@@ -670,6 +687,7 @@ class UserController extends Controller
 
         $skin = XeSkin::getAssigned([Plugin::getId(), $instanceId]);
         $content = $skin->setView('reply')->setData([
+            'anonymity' => $this->handler->boardAnonymity($instanceId),
             'config' => $config,
             'comment' => $comment,
             'targetType' => $targetType,

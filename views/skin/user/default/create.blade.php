@@ -34,6 +34,7 @@
                 <label for="{{ $secretId }}">{{ xe_trans('comment::secret') }}</label>
             </div>
             @endif
+            @include('comment::views.skin.user.default.anonymity')
             <div class="comment_form_btn">
                 <button type="submit" class="xe-btn xe-btn-primary bd_btn btn_submit __xe_comment_btn_submit">{{ xe_trans('comment::save') }}</button>
             </div>

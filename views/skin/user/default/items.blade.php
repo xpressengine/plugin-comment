@@ -5,14 +5,16 @@ use Xpressengine\User\Rating;
 @foreach($items as $item)
     <div class="comment_entity depth{{ $item->getDepth() }} __xe_comment_list_item" id="#comment-{{ $item->id }}" data-instance_id="{{ $item->instance_id }}" data-id="{{ $item->id }}" data-head="{{ $item->head }}" data-reply="{{ $item->reply }}" data-parent_id="{{ $item->parent_id }}" data-indent="{{ $item->getDepth() }}">
         <div class="comment_entity_avatar">
-            <img src="{{ $item->getAuthor()->getProfileImage() }}" alt="{{ $item->writer }}">
+            @unless($item->isAnonymous())
+                <img src="{{ $item->getAuthor()->getProfileImage() }}" alt="{{ $item->writer }}">
+            @endunless
             <!-- [D] 소셜로그인시 클래스 kakao, google, facebook, github, naver, twitter -->
             {{--<span class="social_badge facebook"></span>--}}
         </div>
         <div class="comment_entity_body">
             <div class="comment_entity_body_meta">
                 <!-- [D] 클릭시 클래스 on 적용 -->
-                @if ($item->author != null)
+                @if (!$item->isAnonymous() && $item->author != null)
                     <span class="mb_author xe-dropdown">
                         <a href="{{ sprintf('/@%s', $item->user_id) }}" class="author {{ $item->getAuthor()->getRating() !== Rating::GUEST ? '__xe_user' : '' }}"
                            data-toggle="xe-page-toggle-menu"
