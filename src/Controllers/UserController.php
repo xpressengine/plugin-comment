@@ -94,7 +94,7 @@ class UserController extends Controller
         $query = $model->newQuery()->whereHas('target', function ($query) use ($targetId, $targetType) {
             $query->where('target_id', $targetId)->where('target_type', $targetType);
         })
-//            ->where('approved', Comment::APPROVED_APPROVED)
+            ->where('approved', '!=', Comment::APPROVED_WAITING)
             ->where('display', '!=', Comment::DISPLAY_HIDDEN);
 
         // 댓글 총 수
@@ -273,6 +273,7 @@ class UserController extends Controller
         }
 
         $this->authorize('update', $comment);
+        $config = $this->handler->getConfig($instanceId);
 
         if (isset($inputs['certify_key'])) {
             $inputs['certify_key'] = bcrypt($inputs['certify_key']);
@@ -281,13 +282,11 @@ class UserController extends Controller
         /** @var \Xpressengine\Editor\AbstractEditor $editor */
         $editor = XeEditor::get($instanceId);
         $inputs['format'] = $editor->htmlable() ? Comment::FORMAT_HTML : Comment::FORMAT_NONE;
-        if ($comment->display !== Comment::DISPLAY_HIDDEN) {
-            $inputs['display'] = !!array_get($inputs, 'display') ?
-                Comment::DISPLAY_SECRET : Comment::DISPLAY_VISIBLE;
+        if ($comment->display !== Comment::DISPLAY_HIDDEN && $config->get('secret') === true) {
+            $inputs['display'] = array_get($inputs, 'display') ? Comment::DISPLAY_SECRET : Comment::DISPLAY_VISIBLE;
         } else {
-            if (isset($inputs['display'])) {
-                unset($inputs['display']);
-            }
+            // A form without a secret checkbox must not make an existing secret public.
+            unset($inputs['display']);
         }
 
         $comment->fill(array_filter($inputs));
@@ -305,7 +304,7 @@ class UserController extends Controller
         $skin = XeSkin::getAssigned([Plugin::getId(), $instanceId]);
         $content = $skin->setView('items')->setData([
             'items' => [$comment],
-            'config' => $this->handler->getConfig($instanceId),
+            'config' => $config,
             'instance' => new Instance($this->handler->getKeyForPerm($instanceId)),
             'fieldTypes' => $fieldTypes,
         ])->render();
@@ -665,7 +664,7 @@ class UserController extends Controller
             throw new UnknownIdentifierException;
         }
 
-        $config = $this->handler->getConfig($comment->instanceId);
+        $config = $this->handler->getConfig($instanceId);
 
         $fieldTypes = XeDynamicField::gets(sprintf('documents_%s', $instanceId));
 
@@ -690,7 +689,7 @@ class UserController extends Controller
      */
     protected function getCertifyForm($mode, $comment)
     {
-        $skin = XeSkin::getAssigned([Plugin::getId(), $comment->instanceId]);
+        $skin = XeSkin::getAssigned([Plugin::getId(), $comment->instance_id]);
         $content = $skin->setView('certify')->setData([
             'mode' => $mode,
             'comment' => $comment

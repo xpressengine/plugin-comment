@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Xpressengine\Plugins\Comment\ToggleMenus\Comments;
 
-use Xpressengine\Permission\Instance;
 use Xpressengine\Plugins\Comment\Plugin as CommentPlugin;
-use Xpressengine\Plugins\Comment\Handler as CommentHandler;
 use Xpressengine\Plugins\Comment\Models\Comment;
 use Xpressengine\ToggleMenu\AbstractToggleMenu;
 
@@ -18,30 +16,13 @@ use Xpressengine\ToggleMenu\AbstractToggleMenu;
 class DeleteItem extends AbstractToggleMenu
 {
     /**
-     * commentHandler
-     *
-     * @var CommentHandler
-     */
-    private $commentHandler;
-
-    /**
-     * DeleteItem constructor.
-     *
-     * @param CommentHandler $commentHandler
-     */
-    public function __construct(CommentHandler $commentHandler)
-    {
-        $this->commentHandler = $commentHandler;
-    }
-
-    /**
      * Delete Toggle Item's title
      *
      * @return string
      */
     public static function getTitle(): string
     {
-        return xe_trans('xe::delete');
+        return xe_trans('xe::moveToTrash');
     }
 
     /**
@@ -91,13 +72,6 @@ class DeleteItem extends AbstractToggleMenu
      */
     public function allows(): bool
     {
-        $comment = Comment::findOrFail($this->identifier);
-        $permissionInstance = new Instance($this->commentHandler->getKeyForPerm($comment->instance_id));
-
-        if (\Gate::allows('manage', $permissionInstance) === true) {
-            return true;
-        }
-
-        return $comment->user_id === \Auth::id();
+        return \Gate::allows('delete-visible', Comment::findOrFail($this->identifier));
     }
 }

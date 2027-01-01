@@ -16,6 +16,7 @@ namespace Xpressengine\Plugins\Comment;
 
 use Illuminate\Contracts\Auth\Access\Gate;
 use Xpressengine\Permission\Instance;
+use Xpressengine\Plugins\Board\Models\Board;
 use Xpressengine\Plugins\Comment\Models\Comment;
 use Xpressengine\User\Models\Guest;
 use Xpressengine\User\Models\UnknownUser;
@@ -61,7 +62,7 @@ class CommentPolicy
      */
     public function read(UserInterface $user, Comment $comment)
     {
-        if ($comment->display === Comment::DISPLAY_HIDDEN) {
+        if ($comment->display === Comment::DISPLAY_HIDDEN || $comment->approved === Comment::APPROVED_WAITING) {
             return false;
         }
 
@@ -103,7 +104,27 @@ class CommentPolicy
      */
     public function delete(UserInterface $user, Comment $comment)
     {
-        return $this->checkUpdateOrDelete($user, $comment);
+        if ($this->checkUpdateOrDelete($user, $comment)) {
+            return true;
+        }
+
+        if ($user instanceof Guest || !app()->bound('xe.board.permission')) {
+            return false;
+        }
+
+        // Board managers can trash, but not edit, comments on their own board.
+        $target = $comment->getTarget();
+        if (!$target instanceof Board) {
+            return false;
+        }
+
+        $boardId = $target->getInstanceId();
+        if (!$boardId || $this->handler->getInstanceId($boardId) !== $comment->instance_id) {
+            return false;
+        }
+
+        $permission = new Instance(app('xe.board.permission')->name($boardId));
+        return $this->gate->forUser($user)->allows('manage', $permission);
     }
 
     /**
@@ -129,11 +150,8 @@ class CommentPolicy
             return true;
         }
 
-        if ($this->gate->allows('manage', new Instance($this->handler->getKeyForPerm($comment->instance_id)))) {
-            return true;
-        }
-
-        return false;
+        $permission = new Instance($this->handler->getKeyForPerm($comment->instance_id));
+        return $this->gate->forUser($user)->allows('manage', $permission);
     }
 
     /**
