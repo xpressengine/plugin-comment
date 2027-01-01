@@ -50,7 +50,6 @@ Route::fixed('comment', function () {
 
     Route::get('form', ['as' => 'form', 'uses' => 'UserController@form']);
     Route::post('certify', ['as' => 'certify', 'uses' => 'UserController@certify']);
-    Route::get('voteInfo', ['as' => 'vote.info', 'uses' => 'UserController@voteInfo']);
     Route::post('voteOn', ['as' => 'vote.on', 'uses' => 'UserController@voteOn']);
     Route::post('voteOff', ['as' => 'vote.off', 'uses' => 'UserController@voteOff']);
 
