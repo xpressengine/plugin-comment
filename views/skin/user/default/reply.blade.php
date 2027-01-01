@@ -32,8 +32,9 @@
                 @endif
                 @if($config->get('secret') === true && !Auth::guest())
                 <div class="comment_form_option">
-                    <!-- [D] id, for 값 동일하게 적용 -->
-                    <input type="checkbox" name="display" value="secret" id="private_text_reply"><label for="private_text_reply">{{ xe_trans('comment::secret') }}</label>
+                    @php($secretId = 'private_text_reply_' . app('xe.keygen')->generate())
+                    <input type="checkbox" name="display" value="secret" id="{{ $secretId }}">
+                    <label for="{{ $secretId }}">{{ xe_trans('comment::secret') }}</label>
                 </div>
                 @endif
                 <div class="comment_form_btn">
