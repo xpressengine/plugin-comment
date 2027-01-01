@@ -22,6 +22,7 @@ use Xpressengine\Http\Request;
 use Xpressengine\Menu\MenuHandler;
 use Xpressengine\Menu\Models\MenuItem;
 use Xpressengine\Permission\PermissionSupport;
+use Xpressengine\Plugins\Comment\CommentUsable;
 use Xpressengine\Plugins\Comment\Handler;
 use Xpressengine\Plugins\Comment\Models\Comment;
 use Xpressengine\Support\Exceptions\InvalidArgumentException;
@@ -54,7 +55,12 @@ class ManagerController extends Controller
     {
         $this->plugin = app('xe.plugin.comment');
         $this->handler = $this->plugin->getHandler();
-        XePresenter::setSettingsSkinTargetId($this->plugin->getId());
+
+        $this->middleware(function ($request, $next) {
+            XePresenter::setSettingsSkinTargetId($this->plugin->getId());
+
+            return $next($request);
+        });
     }
 
     /**
@@ -158,15 +164,22 @@ class ManagerController extends Controller
                 }
             },
             'urlMake' => function ($comment, $menuItem) use ($menus) {
-                if (isset($menuItem->type) == true) {
-                    if ($module = $menus->getModuleHandler()->getModuleObject($menuItem->type)) {
-                        if ($comment->getTarget() && $item = $module->getTypeItem($comment->getTarget()->id)) {
-                            return app('url')->to($item->getLink($menuItem->route) . '#comment-'.$comment->id);
-                        }
-                    }
+                if (!$menuItem->type || !$menuItem->route) {
+                    return null;
                 }
 
-                return null;
+                // getTarget() falls back to the mapping row when the original was deleted.
+                $mapping = $comment->target;
+                $target = $mapping->commentable ?? null;
+                if (!$target || ($target instanceof CommentUsable && $target->getInstanceId() !== $menuItem->getKey())) {
+                    return null;
+                }
+
+                $module = $menus->getModuleHandler()->getModuleObject($menuItem->type);
+                $item = $module ? $module->getTypeItem($mapping->target_id) : null;
+                $link = $item ? $item->getLink($menuItem->route) : null;
+
+                return $link ? app('url')->to($link . '#comment-'.$comment->id) : null;
             },
             'searchTargetWord' => $searchTargetWord,
             'statusMessage' => $statusMessage,
