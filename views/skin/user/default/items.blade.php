@@ -22,7 +22,7 @@ use Xpressengine\User\Rating;
                 @else
                     <span class="mb_author">{{ $item->writer }}</span>
                 @endif
-                <span class="date" data-xe-timeago="{{ $item->created_at }}" title="{{ $item->created_at }}">{{ $item->created_at }}</span>
+                <span class="date" data-xe-timeago="{{ $item->created_at->getTimestamp() }}" title="{{ $item->created_at }}">{{ $item->created_at }}</span>
 
                 @if($item->display == Comment::DISPLAY_SECRET)
                     <span class="bd_ico_lock"><i class="xi-lock"></i><span class="xe-sr-only">secret</span></span>
@@ -41,7 +41,7 @@ use Xpressengine\User\Rating;
                     <a href="#" class="comment_modify __xe_comment_btn_edit"><i class="xi-eraser"></i><span class="bd_hidden">수정</span></a>
                     @endcan
                     @can('delete-visible', $item)
-                    <a href="#" class="comment_delete __xe_comment_btn_destroy"><i class="xi-trash"></i><span class="bd_hidden">삭제</span></a>
+                    <a href="#" class="comment_delete __xe_comment_btn_destroy"><i class="xi-trash"></i><span class="bd_hidden">{{ xe_trans('xe::moveToTrash') }}</span></a>
                     @endcan
                     <!-- [D] 클릭시 클래스 on 적용 -->
                     <a href="#" class="comment_more_view" data-toggle="xe-page-toggle-menu" data-url="{{route('toggleMenuPage')}}" data-data='{!! json_encode(['id'=>$item->id,'type'=>'comment', 'instanceId'=>$item->instance_id]) !!}' data-side="dropdown-menu-right"><i class="xi-ellipsis-h"></i><span class="xe-sr-only">{{ xe_trans('xe::more') }}</span></a>
@@ -58,10 +58,12 @@ use Xpressengine\User\Rating;
                     @endforeach
                 </p>
                 @else
-                    @if($item->display == Comment::DISPLAY_SECRET)
+                    @if($item->approved === Comment::APPROVED_WAITING)
+                        {{ xe_trans('comment::approveStatusWaiting') }}
+                    @elseif($item->display == Comment::DISPLAY_SECRET)
                         {{ xe_trans('comment::secretContent') }}
                     @else
-                        {{ xe_trans('comment::NotAllowContent') }}
+                        {{ xe_trans('comment::notAllowContent') }}
                     @endif
                 @endcan
             </div>

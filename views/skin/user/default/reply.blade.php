@@ -30,7 +30,7 @@
                     <input type="email" class="bd_input v2" name="email" placeholder="E-mail">
                 </div>
                 @endif
-                @if($config->get('secret') === true && !Auth::guest())
+                @if($config->get('secret') === true)
                 <div class="comment_form_option">
                     @php($secretId = 'private_text_reply_' . app('xe.keygen')->generate())
                     <input type="checkbox" name="display" value="secret" id="{{ $secretId }}">

@@ -77,7 +77,7 @@
           that.lastIn(item)
           that.renderItems()
 
-          that.setTotalCnt(that.getTotalCnt() + 1)
+          that.countSubmission(item, data.counted)
 
           fire('created', that, [item])
           comment.$$emit('item.add', { item: item })
@@ -169,6 +169,7 @@
       var self = this
       $.each(this.items, function (i, o) {
         if (o.getId() == item.getId()) {
+          item.state.counted = o.state.counted
           self.items.splice(i, 1, item)
           return false
         }
@@ -255,17 +256,24 @@
       })
 
       $targets.fadeOut('slow', function () {
+        var removedCount = 0
         $.each(targets, function (i, o) {
+          if (o.state.counted) removedCount++
           self.remove(o)
         })
 
         self.renderItems()
-
-        self.setTotalCnt(self.getTotalCnt() - targets.length)
+        self.setTotalCnt(self.getTotalCnt() - removedCount)
       })
     },
     rendered: function (item) {
       return this.getListBox().find('[data-id="' + item.getId() + '"]').length > 0
+    },
+    countSubmission: function (item, counted) {
+      item.state.counted = counted
+      if (counted) {
+        this.setTotalCnt(this.getTotalCnt() + 1)
+      }
     },
     setTotalCnt: function (cnt) {
       $(this.container).data('total-cnt', cnt)
@@ -381,7 +389,7 @@
             item.removeForm()
             self.renderItems()
 
-            self.setTotalCnt(self.getTotalCnt() + 1)
+            self.countSubmission(child, json.counted)
 
             fire('replied', self, [child, item])
             comment.$$emit('item.reply.add', { child: child, item: item })
@@ -580,7 +588,7 @@
   function CommentItem (dom) {
     this.dom = dom
     this.form = null
-    this.state = {changed: false}
+    this.state = {changed: false, counted: true}
   }
 
   CommentItem.prototype = {
