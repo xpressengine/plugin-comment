@@ -54,6 +54,8 @@
     this.props = $.extend({}, defaultProps, $(container).data('props'))
     this.state = {ing: false}
     this.items = []
+    this.revision = 0
+    this.offset = null
   }
 
   Comment.prototype = {
@@ -74,10 +76,7 @@
 
           var items = that.makeItems($.parseHTML(data.items, document, true))
           var item = items[0]
-          that.lastIn(item)
-          that.renderItems()
-
-          that.countSubmission(item, data.counted)
+          that.addSubmission(item, data)
 
           fire('created', that, [item])
           comment.$$emit('item.add', { item: item })
@@ -104,18 +103,29 @@
         target_type: $(this.container).data('target_type')
       }
 
-      if (this.items.length > 0) {
-        var item = this.getLast()
-        $.extend(data, {offsetHead: item.getHead(), offsetReply: item.getReply()})
+      if (this.offset) {
+        $.extend(data, this.offset)
       }
 
+      var revision = this.revision
       window.XE.get($(this.container).data('urls').index, data).then(function (response) {
-        that.items = [];
+        if (revision !== that.revision) {
+          // A mutation completed while this page was in flight. Read the same cursor again.
+          that.loading = false
+          return that.getListMore()
+        }
         that._assetLoad(response.data.XE_ASSET_LOAD)
 
         var items = that.makeItems($.parseHTML(response.data.items, document, true))
 
+        if (items.length) {
+          var last = items[items.length - 1]
+          that.offset = {offsetHead: last.getHead(), offsetReply: last.getReply()}
+        }
         for (var i in items) {
+          if (that.find(items[i].getId())) {
+            continue
+          }
           if (that.props.config.reverse === true) {
             that.append(items[i])
           } else {
@@ -124,14 +134,8 @@
         }
         that.renderItems()
 
-        that.setTotalCnt(response.data.totalCount)
-
-        if (response.data.hasMore === true) {
-          $('.__xe_comment_btn_more', that.container).show()
-          $('.__xe_comment_remain_cnt', that.container).text(response.data.totalCount - that.items.length)
-        } else {
-          $('.__xe_comment_btn_more', that.container).hide()
-        }
+        that.hasMore = response.data.hasMore
+        that.updateCounts(response.data)
 
         that.loading = false
         fire('loaded', that, [items])
@@ -169,7 +173,7 @@
       var self = this
       $.each(this.items, function (i, o) {
         if (o.getId() == item.getId()) {
-          item.state.counted = o.state.counted
+          item.state.listed = o.state.listed
           self.items.splice(i, 1, item)
           return false
         }
@@ -195,7 +199,7 @@
         }
       }
 
-      this.lastIn(item)
+      this.append(item)
     },
     lastIn: function (item) {
       if (this.props.config.reverse === true) {
@@ -230,65 +234,60 @@
       window.XE.Component.timeago()
     },
     removeItem: function (item) {
-      var ing = false
-      var targets = []
-      var self = this
-
-      $.each(this.items, function (i, o) {
-        if (o.getId() == item.getId()) {
-          ing = true
-        } else if (ing === true && o.getIndent() <= item.getIndent()) {
-          return false
-        }
-
-        if (ing === true) {
-          targets.push(o)
-        }
-      })
-
-      var $targets = null
-      $.each(targets, function (i, o) {
-        if ($targets === null) {
-          $targets = $(o.getDom())
-        } else {
-          $targets.add(o)
-        }
-      })
-
-      $targets.fadeOut('slow', function () {
-        var removedCount = 0
-        $.each(targets, function (i, o) {
-          if (o.state.counted) removedCount++
-          self.remove(o)
-        })
-
-        self.renderItems()
-        self.setTotalCnt(self.getTotalCnt() - removedCount)
+      var start = this.items.indexOf(item)
+      if (start === -1) {
+        return
+      }
+      var end = start + 1
+      while (end < this.items.length && this.items[end].getIndent() > item.getIndent()) {
+        end++
+      }
+      this.items.splice(start, end - start).forEach(function (removed) {
+        removed.remove()
       })
     },
     rendered: function (item) {
       return this.getListBox().find('[data-id="' + item.getId() + '"]').length > 0
     },
-    countSubmission: function (item, counted) {
-      item.state.counted = counted
-      if (counted) {
-        this.setTotalCnt(this.getTotalCnt() + 1)
+    addSubmission: function (item, data) {
+      if (!this.find(item.getId())) {
+        // Pending submissions show a local notice, not a row returned by the index.
+        item.state.listed = data.counted
+        this.spotIn(item)
+        this.renderItems()
+      }
+      this.revision++
+      this.updateCounts(data)
+    },
+    updateCounts: function (data) {
+      this.setTotalCnt(data.totalCount)
+      var remaining = data.rowCount
+      for (var i = 0; i < this.items.length; i++) {
+        if (this.items[i].state.listed) remaining--
+      }
+      var more = $('.__xe_comment_btn_more', this.container)
+      if (this.hasMore && remaining > 0) {
+        $('.__xe_comment_remain_cnt', this.container).text(remaining)
+        more.show()
+      } else {
+        more.hide()
       }
     },
     setTotalCnt: function (cnt) {
       $(this.container).data('total-cnt', cnt)
 
       $('.__xe_comment_cnt', this.container).text(cnt)
+
+      var target = this.container.getAttribute('data-target_id')
+      var counters = document.querySelectorAll('[data-xe-comment-count]')
+      for (var i = 0; i < counters.length; i++) {
+        if (counters[i].getAttribute('data-xe-comment-count') === target) {
+          counters[i].textContent = cnt.toLocaleString('en-US')
+        }
+      }
     },
     getTotalCnt: function () {
       return parseInt($(this.container).data('total-cnt') ? $(this.container).data('total-cnt') : 0)
-    },
-    getLast: function () {
-      if (this.props.config.reverse === true) {
-        return this.items[this.items.length - 1]
-      } else {
-        return this.items[0]
-      }
     },
     /**
      *
@@ -328,15 +327,6 @@
       })
 
       return item
-    },
-    remove: function (item) {
-      $.each(this.items, function (i, o) {
-        if (o.getId() == item.getId()) {
-          this.items.splice(i, 1)
-          item.remove()
-          return false
-        }
-      }.bind(this))
     },
     reset: function () {
       $.each(this.items, function (i, o) {
@@ -385,11 +375,8 @@
 
             var items = self.makeItems($.parseHTML(json.items, document, true))
             var child = items[0]
-            self.spotIn(child)
             item.removeForm()
-            self.renderItems()
-
-            self.countSubmission(child, json.counted)
+            self.addSubmission(child, json)
 
             fire('replied', self, [child, item])
             comment.$$emit('item.reply.add', { child: child, item: item })
@@ -431,6 +418,8 @@
             item.setChanged()
             self.replace(item)
             self.renderItems()
+            self.revision++
+            self.updateCounts(json)
 
             fire('updated', self, [item])
             comment.$$emit('item.updated', { item: item })
@@ -475,14 +464,16 @@
             return
           }
 
-          if(self.props.config.hasOwnProperty('removeType') && self.props.config.removeType === 'blind') {
-            var _item = $(item.dom)
-            _item.find('xe-content').html(window.XE.Lang.trans('comment::removeContent'))
-            _item.find('.comment_entity_tool').remove()
-            _item.find('.comment_action').remove()
-          }else {
+          if (json.items) {
+            var placeholder = self.makeItems($.parseHTML(json.items, document, true))[0]
+            placeholder.setChanged()
+            self.replace(placeholder)
+            self.renderItems()
+          } else {
             self.removeItem(item)
           }
+          self.revision++
+          self.updateCounts(json)
 
           fire('deleted', self, [item, null])
           comment.$$emit('item.deleted', { item: item })
@@ -588,7 +579,7 @@
   function CommentItem (dom) {
     this.dom = dom
     this.form = null
-    this.state = {changed: false, counted: true}
+    this.state = {changed: false, listed: true}
   }
 
   CommentItem.prototype = {

@@ -4,6 +4,11 @@ use Xpressengine\User\Rating;
 ?>
 @foreach($items as $item)
     <div class="comment_entity depth{{ $item->getDepth() }} __xe_comment_list_item" id="#comment-{{ $item->id }}" data-instance_id="{{ $item->instance_id }}" data-id="{{ $item->id }}" data-head="{{ $item->head }}" data-reply="{{ $item->reply }}" data-parent_id="{{ $item->parent_id }}" data-indent="{{ $item->getDepth() }}">
+        @if($item->status === Comment::STATUS_TRASH || $item->approved === Comment::APPROVED_REJECTED)
+        <div class="comment_entity_body">
+            <div class="xe_content">{{ xe_trans('comment::removeContent') }}</div>
+        </div>
+        @else
         <div class="comment_entity_avatar">
             @unless($item->isAnonymous())
                 <img src="{{ $item->getAuthor()->getProfileImage() }}" alt="{{ $item->writer }}">
@@ -121,5 +126,6 @@ use Xpressengine\User\Rating;
             </div>
             <div class="__xe_comment_edit_form __xe_comment_reply_form __xe_comment_certify"></div>
         </div>
+        @endif
     </div>
 @endforeach

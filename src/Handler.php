@@ -421,7 +421,10 @@ class Handler
                         $this->trash($child);
                     });
             } elseif ($config->get('removeType') === static::REMOVE_BLIND) {
-                $comment->setDisplay(Comment::DISPLAY_VISIBLE);
+                // Restoring a blind parent must not publish the original secret text.
+                if ($comment->display !== Comment::DISPLAY_SECRET) {
+                    $comment->setDisplay(Comment::DISPLAY_VISIBLE);
+                }
             } else {
                 throw new WrongConfigurationException;
             }
@@ -504,10 +507,13 @@ class Handler
      */
     public function reject(Comment $comment)
     {
-        $comment->setReject();
-
-        if ($this->hasChild($comment)) {
-            $comment->setDisplay(Comment::DISPLAY_VISIBLE);
+        if ($comment->display === Comment::DISPLAY_SECRET) {
+            $comment->setApproved(Comment::APPROVED_REJECTED);
+        } else {
+            $comment->setReject();
+            if ($this->hasChild($comment)) {
+                $comment->setDisplay(Comment::DISPLAY_VISIBLE);
+            }
         }
 
         return $this->put($comment);

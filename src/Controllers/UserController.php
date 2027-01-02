@@ -81,24 +81,12 @@ class UserController extends Controller
         $targetId = $request->get('target_id');
         $instanceId = $request->get('instance_id');
 
-        $offsetHead = !empty($request->get('offsetHead')) ? $request->get('offsetHead') : null;
-        $offsetReply = !empty($request->get('offsetReply')) ? $request->get('offsetReply') : null;
-
         $config = $this->handler->getConfig($instanceId);
 
         \Event::dispatch('xe.plugin.comment.retrieved', [$request]);
 
-        $take = $request->get('perPage', $config['perPage']);
-
-        $model = $this->handler->createModel($instanceId);
-        $query = $model->newQuery()->whereHas('target', function ($query) use ($targetId, $targetType) {
-            $query->where('target_id', $targetId)->where('target_type', $targetType);
-        })
-            ->where('approved', '!=', Comment::APPROVED_WAITING)
-            ->where('display', '!=', Comment::DISPLAY_HIDDEN);
-
-        // 댓글 총 수
-        $totalCount = $query->count();
+        $query = $this->threadQuery($instanceId, $targetId, $targetType);
+        $counts = $this->threadCounts($query);
 
         // 댓글
         $comments = $this->handler->getItems($request, $config, $query);
@@ -120,11 +108,49 @@ class UserController extends Controller
             'fieldTypes' => $fieldTypes,
         ])->render();
 
-        return XePresenter::makeApi($this->appendAssetsToParam([
-            'totalCount' => $totalCount,
+        return XePresenter::makeApi($this->appendAssetsToParam($counts + [
             'hasMore' => $comments->hasMorePages(),
             'items' => $content,
         ]));
+    }
+
+    private function threadQuery($instanceId, $targetId, $targetType)
+    {
+        $thread = $this->handler->createModel($instanceId)->newQuery()
+            ->whereHas('target', function ($query) use ($targetId, $targetType) {
+                $query->where('target_id', $targetId)->where('target_type', $targetType);
+            })
+            ->where('approved', '<>', Comment::APPROVED_WAITING)
+            ->where('display', '<>', Comment::DISPLAY_HIDDEN);
+
+        // Secret parents retain their privacy flag across restore. Unlike visible blind
+        // placeholders, removed secret leaves have no place in the public thread.
+        $parents = (clone $thread)->select('parent_id')->where('status', '<>', Comment::STATUS_TRASH);
+        return $thread->where(function ($query) use ($parents) {
+            $query->where('display', Comment::DISPLAY_VISIBLE)
+                ->orWhere(function ($query) {
+                    $query->where('approved', Comment::APPROVED_APPROVED)
+                        ->where('status', '<>', Comment::STATUS_TRASH);
+                })
+                ->orWhereIn('id', $parents);
+        });
+    }
+
+    private function threadCounts($query): array
+    {
+        // A placeholder takes up a pagination slot but is not a published comment.
+        $counts = (clone $query)->toBase()->selectRaw(
+            'COUNT(*) AS rows_in_thread, COUNT(CASE WHEN approved = ? AND status <> ? THEN 1 END) AS published_count',
+            [Comment::APPROVED_APPROVED, Comment::STATUS_TRASH]
+        )->first();
+
+        return ['totalCount' => (int) $counts->published_count, 'rowCount' => (int) $counts->rows_in_thread];
+    }
+
+    private function countsFor(Comment $comment): array
+    {
+        $target = $comment->target;
+        return $this->threadCounts($this->threadQuery($comment->instance_id, $target->target_id, $target->target_type));
     }
 
     /**
@@ -177,7 +203,7 @@ class UserController extends Controller
         }
 
         $this->validate($request, $rules);
-        $inputs = $request->except(['_token', 'user_id', 'user_type']);
+        $inputs = $request->except(['_token', 'user_id', 'user_type', 'approved', 'status']);
         if (!auth()->guest()) {
             unset($inputs['email']);
         }
@@ -232,9 +258,10 @@ class UserController extends Controller
             'fieldTypes' => $fieldTypes,
         ])->render();
 
-        return XePresenter::makeApi($this->appendAssetsToParam([
+        return XePresenter::makeApi($this->appendAssetsToParam($this->countsFor($comment) + [
             'items' => $content,
-            'counted' => $comment->approved !== Comment::APPROVED_WAITING
+            'counted' => $comment->approved === Comment::APPROVED_APPROVED
+                && $comment->status !== Comment::STATUS_TRASH
                 && $comment->display !== Comment::DISPLAY_HIDDEN,
         ]));
     }
@@ -274,7 +301,9 @@ class UserController extends Controller
 
         $instanceId = $request->get('instance_id');
         $id = $request->get('id');
-        $inputs = $request->except(['instance_id', 'id', '_token', 'user_id', 'user_type', 'allow_anonymity']);
+        $inputs = $request->except([
+            'instance_id', 'id', '_token', 'user_id', 'user_type', 'allow_anonymity', 'approved', 'status',
+        ]);
 
         $model = $this->handler->createModel($instanceId);
         /** @var Comment $comment */
@@ -327,7 +356,7 @@ class UserController extends Controller
             'fieldTypes' => $fieldTypes,
         ])->render();
 
-        return XePresenter::makeApi($this->appendAssetsToParam([
+        return XePresenter::makeApi($this->appendAssetsToParam($this->countsFor($comment) + [
             'items' => $content,
         ]));
     }
@@ -362,7 +391,9 @@ class UserController extends Controller
             return XePresenter::makeApi(['success' => false]);
         }
 
-        if ($comment->display == Comment::DISPLAY_VISIBLE) {
+        $target = $comment->target;
+        $query = $this->threadQuery($instanceId, $target->target_id, $target->target_type);
+        if ($comment->display !== Comment::DISPLAY_HIDDEN && (clone $query)->whereKey($id)->exists()) {
             $skin = XeSkin::getAssigned([Plugin::getId(), $instanceId]);
             $content = $skin->setView('items')->setData([
                 'items' => [$comment],
@@ -380,7 +411,7 @@ class UserController extends Controller
             $data = [];
         }
 
-        return XePresenter::makeApi(array_merge($data, ['success' => true]));
+        return XePresenter::makeApi($data + ['success' => true] + $this->threadCounts($query));
     }
 
     /**
