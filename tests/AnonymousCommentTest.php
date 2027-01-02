@@ -3,10 +3,12 @@
 namespace Xpressengine\Plugins\Comment\Tests;
 
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Tests\Support\ApplicationUserTestCase;
+use Xpressengine\Permission\Instance;
 use Xpressengine\Plugins\Board\Components\Modules\BoardModule;
 use Xpressengine\Plugins\Board\Models\Board;
 use Xpressengine\Plugins\Comment\Models\Comment;
@@ -76,6 +78,38 @@ class AnonymousCommentTest extends ApplicationUserTestCase
         $this->postJson(route('comment::destroy', [], false), $payload)->assertUnauthorized();
         $this->actingAs($writer);
         $this->postJson(route('comment::destroy', [], false), $payload)->assertOk();
+    }
+
+    public function testGeneratedSkinDoesNotExposeAnAnonymousAuthorsProfile()
+    {
+        $target = $this->article('choose');
+        $writer = $this->user();
+        $handler = app('xe.comment');
+        $instance = $target['instance_id'];
+        $args = $target + ['target_author_id' => auth()->id(), 'format' => Comment::FORMAT_NONE];
+        $public = $handler->create($args + ['content' => 'Public comment'], $writer);
+        $anonymous = $handler->create($args + [
+            'content' => 'Anonymous reply', 'parent_id' => $public->id, 'allow_anonymity' => '1',
+        ], $writer);
+        $this->actingAs($this->user());
+        $template = file_get_contents(__DIR__.'/../src/Console/stubs/commentSkin/views/items.blade.stub');
+        $render = function ($comment) use ($handler, $instance, $template) {
+            return Blade::render($template, [
+                'items' => [$comment], 'config' => $handler->getConfig($instance), 'fieldTypes' => [],
+                'instance' => new Instance($handler->getKeyForPerm($instance)),
+            ]);
+        };
+
+        $html = $render($anonymous->load('author'));
+        self::assertStringContainsString('AnonymousReviewer', $html);
+        self::assertStringNotContainsString($writer->id, $html);
+        self::assertStringNotContainsString($writer->display_name, $html);
+        self::assertStringNotContainsString('__xe_user', $html);
+        self::assertStringNotContainsString('<img', $html);
+
+        $html = $render($public);
+        self::assertStringContainsString('/@'.$writer->id, $html);
+        self::assertStringContainsString($writer->display_name, $html);
     }
 
     public function testOptionalRepliesAreIndependentAndDisabledBoardsRejectStaleOptIn()
