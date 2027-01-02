@@ -47,7 +47,7 @@
                                         {{ str_limit($comment->pure_content, 100) }}
                                     </td>
                                     <td>
-                                        @if ($comment->user !== null)
+                                        @if (!$comment->isAnonymous() && $comment->user !== null)
                                             <a href="#"
                                                data-toggle="xe-page-toggle-menu"
                                                data-url="{{ route('toggleMenuPage') }}"
@@ -62,7 +62,7 @@
                                     <td>{{ $comment->assent_count }} / {{ $comment->dissent_count }}</td>
                                     <td><a href="#">{{ str_replace('-', '.', substr($comment->created_at, 0, 16)) }}</a></td>
                                     <td><a href="#">{{ str_replace('-', '.', substr($comment->deleted_at, 0, 16)) }}</a></td>
-                                    <td><a href="#">{{ $comment->ipaddress }}</a></td>
+                                    <td><a href="#">{{ $comment->isAnonymous() ? '' : $comment->ipaddress }}</a></td>
                                 </tr>
                             @endforeach
                             </tbody>

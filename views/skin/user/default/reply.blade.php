@@ -1,7 +1,9 @@
 <div class="comment_action_area">
     <div class="comment_action_area_avatar">
         <!-- [D] 비로그인 및 프로필 이미지가 없을 경우 기본 이미지 적용 -->
-        <img src="{{ Auth::user()->getProfileImage() }}" alt="default profile">
+        @if (($anonymity['mode'] ?? 'disuse') === 'disuse')
+            <img src="{{ Auth::user()->getProfileImage() }}" alt="default profile">
+        @endif
     </div>
     <form action="{{ route('comment::store') }}" class="comment_form">
         <!-- input hidden area start -->
@@ -37,6 +39,7 @@
                     <label for="{{ $secretId }}">{{ xe_trans('comment::secret') }}</label>
                 </div>
                 @endif
+                @include('comment::views.skin.user.default.anonymity')
                 <div class="comment_form_btn">
                     <button type="submit" class="xe-btn xe-btn-primary bd_btn btn_submit __xe_comment_btn_submit">{{ xe_trans('comment::save') }}</button>
                 </div>

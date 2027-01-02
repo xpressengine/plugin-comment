@@ -40,6 +40,20 @@ class Comment extends Document
 {
     protected $voteType;
 
+    public function isAnonymous(): bool
+    {
+        return $this->user_type === self::USER_TYPE_ANONYMITY;
+    }
+
+    public function toArray(): array
+    {
+        $data = parent::toArray();
+        if ($this->isAnonymous()) {
+            unset($data['user_id'], $data['user'], $data['author'], $data['email'], $data['ipaddress']);
+        }
+        return $data;
+    }
+
     /**
      * author
      *
@@ -81,6 +95,10 @@ class Comment extends Document
      */
     public function getAuthor()
     {
+        if ($this->isAnonymous() && $this->user_id) {
+            return new UnknownUser(['display_name' => $this->writer]);
+        }
+
         if (!$author = $this->getRelationValue('author')) {
             return !empty($this->user_id) ? new UnknownUser() : new Guest();
         }

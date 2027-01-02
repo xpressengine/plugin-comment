@@ -95,7 +95,7 @@ use Xpressengine\Plugins\Comment\Models\Comment;
                                     @endif
                                 </td>
                                 <td>
-                                    @if ($comment->user !== null)
+                                    @if (!$comment->isAnonymous() && $comment->user !== null)
                                         <a href="#"
                                            data-toggle="xe-page-toggle-menu"
                                            data-url="{{ route('toggleMenuPage') }}"
@@ -109,7 +109,7 @@ use Xpressengine\Plugins\Comment\Models\Comment;
                                 </td>
                                 <td>{{ $comment->assent_count }} / {{ $comment->dissent_count }}</td>
                                 <td>{{ str_replace('-', '.', substr($comment->created_at, 0, 16)) }}</td>
-                                <td>{{ $comment->ipaddress }}</td>
+                                <td>{{ $comment->isAnonymous() ? '' : $comment->ipaddress }}</td>
                                 <td>
                                     <span class="label
                                         @if ($comment->display == Comment::DISPLAY_VISIBLE)

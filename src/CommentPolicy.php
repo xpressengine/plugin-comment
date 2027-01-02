@@ -72,7 +72,7 @@ class CommentPolicy
 
         if ($comment->display === Comment::DISPLAY_SECRET
             && !$user->isManager()
-            && $user->getId() !== $comment->getAuthor()->getId()
+            && $user->getId() !== $comment->user_id
             && $user->getId() !== $comment->getTarget()->getAuthor()->getId()
         ) {
             return false;
@@ -141,8 +141,7 @@ class CommentPolicy
             return true;
         }
 
-        if ($comment->getAuthor()->getId() !== null &&
-            $comment->getAuthor()->getId() === $user->getId()) {
+        if ($comment->user_id && $comment->user_id === $user->getId()) {
             return true;
         }
 
