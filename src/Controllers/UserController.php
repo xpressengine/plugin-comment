@@ -226,6 +226,8 @@ class UserController extends Controller
 
         return XePresenter::makeApi($this->appendAssetsToParam([
             'items' => $content,
+            'counted' => $comment->approved !== Comment::APPROVED_WAITING
+                && $comment->display !== Comment::DISPLAY_HIDDEN,
         ]));
     }
 

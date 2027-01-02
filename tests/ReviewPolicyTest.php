@@ -111,6 +111,34 @@ class ReviewPolicyTest extends ApplicationUserTestCase
         self::assertSame(Comment::DISPLAY_SECRET, $comment->fresh()->display);
     }
 
+    public function testCommentAndReplyCountsMatchTheListAfterSubmission()
+    {
+        $writer = $this->user();
+        $this->actingAs($writer);
+        $target = $this->target('board', $writer);
+        $handler = app('xe.comment');
+        $instance = $target['instance_id'];
+        $store = route('comment::store', [], false);
+        $index = route('comment::index', $target, false);
+        $handler->configure($instance, ['useApprove' => false, 'secret' => true]);
+        $this->postJson($store, $target + ['content' => 'Public parent'])
+            ->assertOk()->assertJsonPath('counted', true);
+        $parent = Comment::where('instance_id', $instance)->where('user_id', $writer->id)->sole();
+        $this->getJson($index)->assertOk()->assertJsonPath('totalCount', 1);
+
+        $handler->configure($instance, ['useApprove' => true, 'secret' => true]);
+        foreach ([[], ['parent_id' => $parent->id, 'display' => 'secret']] as $options) {
+            $this->postJson($store, $target + $options + ['content' => 'Pending text'])
+                ->assertOk()->assertJsonPath('counted', false)->assertDontSee('Pending text');
+            $this->getJson($index)->assertOk()->assertJsonPath('totalCount', 1);
+        }
+
+        $handler->configure($instance, ['useApprove' => false, 'secret' => true]);
+        $this->postJson($store, $target + ['parent_id' => $parent->id, 'content' => 'Public reply'])
+            ->assertOk()->assertJsonPath('counted', true);
+        $this->getJson($index)->assertOk()->assertJsonPath('totalCount', 2);
+    }
+
     public function testGuestModerationDoesNotPublishOrLoseExistingCommentsWhenToggled()
     {
         $admin = $this->user(Rating::SUPER);
