@@ -58,7 +58,7 @@
     "xpressengine-plugin/ckeditor": "*"
   },
   "require-dev": {
-    "phpunit/phpunit": "~4.0",
+    "phpunit/phpunit": "^12.5.22",
     "mockery/mockery": "dev-master@dev"
   },
   "autoload": {
