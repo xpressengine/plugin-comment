@@ -147,6 +147,6 @@ class CommentUIObject extends AbstractUIObject
     {
         XeFrontend::js('plugins/comment/assets/js/service.js')->appendTo('head')->load();
 
-        XeFrontend::translation(['xe::autoSave', 'xe::confirmDelete', 'comment::msgRemoveUnable', 'comment::removeContent']);
+        XeFrontend::translation(['xe::autoSave', 'xe::confirmDelete', 'xe::retry', 'comment::msgRemoveUnable', 'comment::removeContent']);
     }
 }
