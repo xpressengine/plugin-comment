@@ -45,6 +45,15 @@
     }
   }
 
+  function retryButton (retry) {
+    return $('<button type="button" class="xe-btn xe-btn-default">')
+      .text(window.XE.Lang.trans('xe::retry'))
+      .one('click', function () {
+        $(this).remove()
+        retry()
+      })
+  }
+
   function Comment (container) {
     var defaultProps = {
       config: {}
@@ -62,9 +71,12 @@
     loading: false,
     items: [],
     run: function () {
-      var that = this
+      this.eventBind()
       this.getListMore()
-
+      this.loadCreateForm()
+    },
+    loadCreateForm: function () {
+      var that = this
       this.getForm('create', null).then(function (data) {
         if (!data.html) {
           return false
@@ -80,12 +92,12 @@
 
           fire('created', that, [item])
           comment.$$emit('item.add', { item: item })
-        }, that.props.config.editor)
+        }, that.props.config.editor, that.state)
 
         form.render(that.getFormBox())
+      }, function () {
+        that.getFormBox().append(retryButton(that.loadCreateForm.bind(that)))
       })
-
-      this.eventBind()
     },
     /**
      * 댓글 추가 로드
@@ -116,21 +128,24 @@
         }
         that._assetLoad(response.data.XE_ASSET_LOAD)
 
-        var items = that.makeItems($.parseHTML(response.data.items, document, true))
-
-        if (items.length) {
-          var last = items[items.length - 1]
+        var page = that.makeItems($.parseHTML(response.data.items, document, true))
+        var items = []
+        // The cursor follows the raw server page, not the subset newly rendered.
+        if (page.length) {
+          var last = page[page.length - 1]
           that.offset = {offsetHead: last.getHead(), offsetReply: last.getReply()}
         }
-        for (var i in items) {
-          if (that.find(items[i].getId())) {
+        for (var i = 0; i < page.length; i++) {
+          var item = page[i]
+          if (that.find(item.getId())) {
             continue
           }
           if (that.props.config.reverse === true) {
-            that.append(items[i])
+            that.append(item)
           } else {
-            that.prepend(items[i])
+            that.prepend(item)
           }
+          items.push(item)
         }
         that.renderItems()
 
@@ -140,9 +155,15 @@
         that.loading = false
         fire('loaded', that, [items])
         comment.$$emit('loaded', { items: items })
+      }, function () {
+        that.loading = false
+        if (that.hasMore === undefined) {
+          $('.__xe_comment_btn_more', that.container).show()
+        }
       })
     },
     _assetLoad: function (assets) {
+      if (!assets) return
       var cssList = assets.css || {}
       var jsList = assets.js || {}
 
@@ -224,6 +245,9 @@
           $(old).before(dom)
           $(old).remove()
           item.unsetChanged()
+        } else {
+          prev = item
+          return
         }
 
         window.XE.$$emit('content.render', { element: $(dom).find('xe-content')[0] })
@@ -265,9 +289,10 @@
       for (var i = 0; i < this.items.length; i++) {
         if (this.items[i].state.listed) remaining--
       }
+      $('.__xe_comment_remain_cnt', this.container).text(Math.max(0, remaining))
+      if (this.hasMore === undefined) return
       var more = $('.__xe_comment_btn_more', this.container)
       if (this.hasMore && remaining > 0) {
-        $('.__xe_comment_remain_cnt', this.container).text(remaining)
         more.show()
       } else {
         more.hide()
@@ -293,10 +318,9 @@
      *
      * @param {string} mode
      * @param {*} id
-     * @param {*} callback
      * @returns {Promise}
      */
-    getForm: function (mode, id, callback) {
+    getForm: function (mode, id) {
       // mode is create, edit and reply
       var data = {
         target_id: $(this.container).data('target_id'),
@@ -306,14 +330,8 @@
       var url = $(this.container).data('urls').form
       $.extend(data, {mode: mode, id: id})
 
-      return new Promise(function (resolve) {
-        var editorForm = window.XE.get(url, data)
-        editorForm.then(function (response) {
-          if (callback) {
-            callback(response.data)
-          }
-          resolve(response.data)
-        })
+      return window.XE.get(url, data).then(function (response) {
+        return response.data
       })
     },
 
@@ -335,6 +353,10 @@
     },
     eventBind: function () {
       var self = this
+      function finishAction () {
+        self.state.ing = false
+      }
+
       // button list more
       $('.__xe_comment_btn_more', this.container).click(function (e) {
         e.preventDefault()
@@ -355,6 +377,7 @@
 
         var context = $(this).closest('.__xe_comment_list_item')
         var item = self.find(context.data('id'))
+        if (self.state.ing) return false
         var existsForm = item.getForm()
 
         if (existsForm !== null && existsForm.getMode() == 'reply') {
@@ -362,14 +385,10 @@
           return false
         }
 
-        if (self.state.ing === true) {
-          return false
-        }
         self.state.ing = true
-
-        self.reset()
-
-        self.getForm('reply', item.getId(), function (json) {
+        self.getForm('reply', item.getId()).then(function (json) {
+          finishAction()
+          self.reset()
           item.setForm(new CommentForm($.parseHTML(json.html), 'reply', function (json) {
             self._assetLoad(json.XE_ASSET_LOAD)
 
@@ -380,10 +399,8 @@
 
             fire('replied', self, [child, item])
             comment.$$emit('item.reply.add', { child: child, item: item })
-          }, self.props.config.editor))
-
-          self.state.ing = false
-        })
+          }, self.props.config.editor, self.state))
+        }, finishAction)
       })
 
       // button item edit
@@ -392,6 +409,7 @@
 
         var context = $(this).closest('.__xe_comment_list_item')
         var item = self.find(context.data('id'))
+        if (self.state.ing) return false
         var oldForm = item.getForm()
 
         if (oldForm && oldForm.getMode() == 'edit') {
@@ -399,17 +417,14 @@
           return false
         }
 
-        if (self.state.ing === true) {
-          return false
-        }
         self.state.ing = true
-
-        self.reset()
-
         var mode = 'edit'
         var callback = function (json) {
-          var editor = $.extend(true, {}, self.props.config.editor)
-          $.extend(editor.options, json.etc)
+          var editor = self.props.config.editor
+          if (editor) {
+            editor = $.extend(true, {}, editor)
+            $.extend(editor.options, json.etc)
+          }
           var form = new CommentForm($.parseHTML(json.html), mode, function (json) {
             self._assetLoad(json.XE_ASSET_LOAD)
 
@@ -423,20 +438,20 @@
 
             fire('updated', self, [item])
             comment.$$emit('item.updated', { item: item })
-          }, editor)
+          }, editor, self.state)
 
           item.setForm(form)
         }
-        self.getForm(mode, item.getId(), function (json) {
+        self.getForm(mode, item.getId()).then(function (json) {
+          finishAction()
+          self.reset()
           if (json.mode === 'certify') {
-            var form = new Certify($.parseHTML(json.html), callback)
+            var form = new Certify($.parseHTML(json.html), callback, self.state)
             item.setForm(form)
           } else {
             callback(json)
           }
-
-          self.state.ing = false
-        })
+        }, finishAction)
       })
 
       // button item destroy
@@ -455,8 +470,6 @@
 
         var context = $(this).closest('.__xe_comment_list_item')
         var item = self.find(context.data('id'))
-
-        self.reset()
 
         var callback = function (json) {
           if (!json.success) {
@@ -485,15 +498,15 @@
           instance_id: $(self.container).data('instance_id'),
           id: item.getId()
         }).then(function (response) {
+          finishAction()
           if (response.data.mode && response.data.mode === 'certify') {
             var dom = $.parseHTML(response.data.html)
-            item.setForm(new Certify(dom, callback))
+            self.reset()
+            item.setForm(new Certify(dom, callback, self.state))
           } else {
             callback(response.data)
           }
-
-          self.state.ing = false
-        })
+        }, finishAction)
       })
 
       $(this.container).on('click', '.__xe_comment_btn_vote', function (e) {
@@ -515,15 +528,15 @@
           id: item.getId(),
           option: type.current
         }).then(function (response) {
+          finishAction()
           if (response.data.result === true) {
             item.setVoteCnt(response.data)
             $(el).toggleClass('on')
             $('.__xe_comment_count.__xe_' + type.current, context).trigger('click', [true])
           }
 
-          self.state.ing = false
           $(el).blur()
-        })
+        }, finishAction)
       })
 
       $(this.container).on('click', '.__xe_comment_count', function (e, noToggle) {
@@ -672,7 +685,8 @@
     }
   }
 
-  function CommentForm (dom, mode, callback, editorData) {
+  function CommentForm (dom, mode, callback, editorData, state) {
+    this.state = state
     this.dom = dom
     this.mode = mode
     this.callback = callback
@@ -693,13 +707,20 @@
 
       this.container = container
 
-      window.XE.app('Editor').then(function initEditor (appEditor) {
-        if (that.editorData !== null) {
-          that.initEditor(appEditor)
-        }
+      this._eventBind()
+      if (this.editorData === null) return
 
-        that._eventBind()
-      })
+      function startEditor () {
+        that.initializing = true
+        window.XE.app('Editor').then(function (appEditor) {
+          return that.initEditor(appEditor)
+        }).then(function () {
+          that.initializing = false
+        }, function () {
+          $(that._getForm()).append(retryButton(startEditor))
+        })
+      }
+      startEditor()
     },
     initEditor: function (appEditor) {
       var that = this
@@ -746,48 +767,36 @@
     },
     _eventBind: function () {
       var self = this
-      var submitting = false
-
       $(this.container).on('submit', 'form', function (e) {
         e.preventDefault()
 
-        if (submitting) {
-          return false
-        }
+        if (self.state.ing || self.initializing) return false
 
-        $('button, input[type=submit], input[type=button]', self.dom).prop('disabled', true)
+        self.state.ing = true
+        var $buttons = $('button, input[type=submit], input[type=button]', self.dom).filter(':enabled')
+        $buttons.prop('disabled', true)
 
-        if (!submitting) {
-          submitting = true
+        function finishSubmit () {
+          self.state.ing = false
+          $buttons.prop('disabled', false)
         }
 
         window.XE.post($(this).attr('action'), $(this).serialize())
           .then(function (response) {
+            finishSubmit()
             self.callback(response.data)
 
             $(self._getForm()).trigger('reset')
             if (self.editor && self.getMode() == 'create') {
               self.editor.reset()
             }
-
-            submitting = false
-            $('button, input[type=submit], input[type=button]', self.dom).prop('disabled', false)
-          })
-          .catch(function () {
-            submitting = false
-            $('button, input[type=submit], input[type=button]', self.dom).prop('disabled', false)
-          })
+          }, finishSubmit)
       })
     }
   }
 
-  function Certify (dom, callback) {
-    this.dom = dom
-    this.mode = 'certify'
-    this.callback = callback
-    this.editorData = null
-    this.editor = null
-    this.container = null
+  function Certify (dom, callback, state) {
+    CommentForm.call(this, dom, 'certify', callback, null, state)
   }
 
   Certify.prototype = CommentForm.prototype
